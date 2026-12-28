@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Attendance register</title>
+<style>
+:root{--bg:#f3f6f5;--card:#fff;--ink:#14302b;--line:#cbd9d5;--accent:#0b6e5f;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1b19;--card:#162825;--ink:#e3efec;--line:#2e4742;--accent:#4cc2ad}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui}main,nav{max-width:960px;margin:auto;padding:12px}
+nav{display:flex;gap:8px;flex-wrap:wrap}input,select,button{font:inherit;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink)}
+button{border-color:var(--accent);cursor:pointer}section{display:none}section.on{display:block}
+.cam{position:relative;max-width:640px}video{width:100%;background:#000}#box{position:absolute;border:3px solid var(--accent);display:none}
+#status{font-size:1.6rem;font-weight:700;margin:8px 0}.scroll{overflow:auto}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:6px;text-align:left}
+form{display:grid;gap:8px;max-width:420px}#who img{width:96px;border-radius:4px}
+</style>
+<main id="login"><h1>Attendance register</h1><input id="pw" type="password" placeholder="Admin password"> <button onclick="signIn()">Sign in</button></main>
+<div id="app" hidden><nav><button onclick="show('scan')">Live scan</button><button onclick="show('reg')">Register</button><button onclick="show('ppl')">People</button><button onclick="show('rep')">Reports</button><button onclick="signOut()">Sign out</button></nav>
+<main>
+<div class="cam" id="cam" hidden><video id="v" autoplay muted playsinline></video><div id="box"></div></div>
+<section id="scan"><p><button onclick="start()">Start scanner</button> <button onclick="stop()">Stop scanner</button></p><div id="status">Scanner off</div><div id="who"></div></section>
+<section id="reg"><form id="f" onsubmit="save(event)"><select name="role"><option value="student">Student</option><option value="teacher">Teacher</option></select>
+<input name="id" placeholder="ID, e.g. S001" required><input name="name" placeholder="Full name" required><input name="dept" placeholder="Department"><input name="grp" placeholder="Course / year / section, or designation"><input name="contact" placeholder="Contact">
+<label>Photo file <input type="file" id="file" accept="image/jpeg,image/png"></label><button type="button" onclick="open_()">Open camera</button><button type="button" onclick="snap()">Take photo</button><img id="pre" width="200" alt="">
+<label><input type="checkbox" name="consent" required> Consent to store this face has been given</label><label><input type="checkbox" name="replace"> Replace existing record</label><button>Save person</button></form></section>
+<section id="ppl"><div class="scroll"><table id="pt"></table></div><h3>Supervised manual attendance</h3><input id="mid" placeholder="ID"> <input id="md" type="date"> <select id="ms"><option>morning</option><option>afternoon</option></select> <button onclick="manual()">Mark present</button></section>
+<section id="rep"><input id="from" type="date"> <input id="to" type="date"> <select id="role"><option value="">Everyone</option><option value="student">Students</option><option value="teacher">Teachers</option></select> <select id="flt"></select> <input id="q" placeholder="ID, name, department, class"> <button onclick="report()">Show report</button> <button onclick="location='/api/report.csv?'+params()">Download CSV</button><h3>Totals</h3><div class="scroll"><table id="tt"></table></div><h3>Daily records</h3><div class="scroll"><table id="rt"></table></div></section>
+</main></div>
+<script>
+const $=i=>document.getElementById(i);let stream,running=false,photo='',run=0;
+async function api(u,b){const r=await fetch('/api/'+u,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});const d=await r.json().catch(()=>({error:'Request failed'}));if(!r.ok){alert(d.error);throw d}return d}
+async function signIn(){await api('login',{password:$('pw').value});$('pw').value='';$('login').hidden=true;$('app').hidden=false;show('scan')}
+async function signOut(){stop();await api('logout',{});location.reload()}
+function show(n){stop();document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id==n));if(n=='ppl')list()}
+async function open_(){stream=stream||await navigator.mediaDevices.getUserMedia({video:{width:640}});$('v').srcObject=stream;$('cam').hidden=false}
+function stop(){running=false;run++;stream?.getTracks().forEach(t=>t.stop());stream=null;$('cam').hidden=true;$('box').style.display='none';$('status').textContent='Scanner off';$('who').textContent=''}
+function grab(){const c=document.createElement('canvas'),v=$('v');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);return c.toDataURL('image/jpeg',.85)}
+async function start(){if(running)return;await open_();running=true;const me=++run;$('status').textContent='IDENTIFYING';
+while(running&&me==run){if($('v').videoWidth){let d;try{d=await api('scan',{frame:grab()})}catch{stop();break}if(me!=run)break;render(d)}await new Promise(r=>setTimeout(r,700))}}
+function render(d){$('status').textContent=d.status+(d.hint?': '+d.hint:'');const b=$('box').style;b.display=d.box?'block':'none';if(d.box)['left','top','width','height'].forEach((k,i)=>b[k]=d.box[i]*100+'%');
+const w=$('who');w.textContent='';if(d.person){const p=d.person,i=new Image();i.src='/api/photo/'+p.id;const t=document.createElement('p');t.textContent=[d.recognized,p.name,p.id,p.role,p.dept,p.grp,d.session,new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})].filter(Boolean).join(', ');w.append(i,t)}}
+$('file').onchange=e=>{const r=new FileReader();r.onload=()=>$('pre').src=photo=r.result;r.readAsDataURL(e.target.files[0])};
+function snap(){if(stream)$('pre').src=photo=grab()}
+async function save(e){e.preventDefault();if(!photo)return alert('Add a photo first.');const d=Object.fromEntries(new FormData($('f')));d.consent=!!d.consent;d.replace=!!d.replace;d.photo=photo;await api('register',d);alert('Person saved.');$('f').reset();$('pre').removeAttribute('src');photo=''}
+function table(el,rows,keys){el.textContent='';const h=el.insertRow();keys.forEach(k=>h.appendChild(document.createElement('th')).textContent=k);rows.forEach(r=>{const tr=el.insertRow();keys.forEach(k=>tr.insertCell().textContent=r[k])});if(!rows.length)el.insertRow().insertCell().textContent='No records yet.'}
+async function list(){const p=await api('people');table($('pt'),p,['id','role','name','dept','grp','contact']);p.forEach((x,i)=>{const b=document.createElement('button');b.textContent='Delete';b.onclick=async()=>{if(confirm('Delete '+x.name+' and all their records?')){await api('delete',{id:x.id});list()}};$('pt').rows[i+1].insertCell().append(b)})}
+async function manual(){alert((await api('manual',{id:$('mid').value.toUpperCase(),date:$('md').value,session:$('ms').value})).message)}
+const params=()=>new URLSearchParams({from:$('from').value,to:$('to').value,role:$('role').value,filter:$('flt').value,q:$('q').value});
+['All','Present','Absent','Half Day','Full Day','Morning Present','Afternoon Present','Morning Absent','Afternoon Absent'].forEach(x=>$('flt').add(new Option(x)));
+async function report(){const d=await api('report?'+params());table($('tt'),d.totals,['id','name','days','full','half','absent','percent']);table($('rt'),d.rows,['id','name','date','morning','afternoon','status'])}
+</script>

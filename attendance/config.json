@@ -1,0 +1,3 @@
+{"match_threshold": 0.45, "working_weekdays": [0,1,2,3,4,5], "holidays": ["2027-01-26"],
+ "times": {"student": {"morning": ["08:00","08:30"], "afternoon": ["13:00","13:30"]},
+           "teacher": {"morning": ["08:00","08:30"], "afternoon": ["15:00","15:30"]}}}
